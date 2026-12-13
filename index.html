@@ -4,15 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>POS Kasir - Toko Sembako Iis</title>
-    
-    <!-- Offline Storage Persistence & Asset Fallback Handler -->
-    <script>
-        // 1. Minta Izin Penyimpanan Permanen di Memori Internal Android (Agar tidak terhapus otomatis oleh OS)
-        if (navigator.storage && navigator.storage.persist) {
-            navigator.storage.persist().catch(() => {});
-        }
-    </script>
-
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Inter -->
@@ -66,25 +57,18 @@
             }
         }
     </style>
-
-    <style id="offline-fallback-styles">
-        /* Minimal fallback layout rules if offline and Tailwind CDN is unreachable */
-        body.no-tailwind { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; }
-        body.no-tailwind header { background: #047857; color: #fff; padding: 12px 16px; }
-        body.no-tailwind .hidden { display: none !important; }
-        body.no-tailwind button, body.no-tailwind input, body.no-tailwind select {
-            font-family: inherit; font-size: 14px; padding: 8px 12px; border-radius: 8px; border: 1px solid #cbd5e1;
-        }
-        body.no-tailwind button { background: #059669; color: white; border: none; font-weight: bold; cursor: pointer; }
-        body.no-tailwind table { width: 100%; border-collapse: collapse; background: white; }
-        body.no-tailwind th, body.no-tailwind td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; }
-    </style>
-
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans antialiased selection:bg-emerald-200 selection:text-emerald-900">
 
     <!-- Toast Notification Container -->
     <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Pintasan Keranjang Belanja Melayang Pojok Kanan Atas (HP & Tablet) -->
+    <button type="button" id="mobile-floating-cart-btn" onclick="openMobileCartDrawer()" class="lg:hidden fixed top-3 right-3 z-40 bg-amber-400 hover:bg-amber-300 active:scale-95 text-emerald-950 font-extrabold px-3.5 py-2.5 rounded-full shadow-xl border-2 border-white flex items-center gap-2 transition no-print" title="Lihat Keranjang Belanja">
+        <i class="fa-solid fa-cart-shopping text-base"></i>
+        <span class="text-xs hidden sm:inline">Keranjang</span>
+        <span id="mobile-cart-badge" class="bg-rose-600 text-white text-xs font-extrabold px-2 py-0.5 rounded-full min-w-[22px] text-center shadow-xs">0</span>
+    </button>
 
     <!-- Main App Wrapper -->
     <div id="app-wrapper" class="min-h-screen flex flex-col">
@@ -126,8 +110,9 @@
                         <span>Kasbon</span>
                         <span id="badge-kasbon" class="hidden bg-amber-400 text-emerald-950 text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
                     </button>
-                    <button onclick="openSettingsModal()" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition text-emerald-100 hover:bg-emerald-700/60 whitespace-nowrap" title="Pengaturan Toko">
+                    <button onclick="openSettingsModal()" class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition text-emerald-100 hover:bg-emerald-700/60 whitespace-nowrap relative" title="Pengaturan Toko & Perangkat Bluetooth">
                         <i class="fa-solid fa-gear"></i>
+                        <span id="header-bt-indicator" class="hidden w-2 h-2 rounded-full bg-sky-300 ring-2 ring-emerald-800" title="Perangkat Bluetooth Terhubung"></span>
                     </button>
                 </nav>
             </div>
@@ -173,8 +158,11 @@
                 </div>
             </div>
 
-            <!-- Right Column: Shopping Cart & Checkout (5/12 on desktop) -->
-            <div class="lg:col-span-5 xl:col-span-4 bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col h-[calc(100vh-105px)] sticky top-[76px]">
+            <!-- Backdrop Overlay Drawer Keranjang (HP & Tablet) -->
+            <div id="mobile-cart-backdrop" onclick="closeMobileCartDrawer()" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 hidden lg:hidden"></div>
+
+            <!-- Right Column: Shopping Cart & Checkout (5/12 on desktop, Drawer Pop-up on Tablet/HP) -->
+            <div id="cart-panel-wrapper" class="lg:col-span-5 xl:col-span-4 bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col h-[calc(100vh-105px)] sticky top-[76px] transition-all">
                 
                 <!-- Cart Header & Price Mode Toggle -->
                 <div class="p-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-t-2xl">
@@ -182,6 +170,7 @@
                         <i class="fa-solid fa-cart-shopping text-emerald-600 text-lg"></i>
                         <h2 class="font-bold text-slate-800">Keranjang Belanja</h2>
                         <span id="cart-count-badge" class="bg-emerald-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+                        <span id="cart-total-qty-badge" class="bg-slate-200 text-slate-700 text-[11px] font-bold px-2 py-0.5 rounded-full">0 Qty</span>
                     </div>
                     
                     <div class="flex items-center gap-1.5">
@@ -196,6 +185,9 @@
                         </select>
                         <button onclick="clearCart()" class="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition" title="Kosongkan Keranjang">
                             <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                        <button type="button" id="btn-close-mobile-cart" onclick="closeMobileCartDrawer()" class="hidden px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold items-center gap-1 transition" title="Tutup Keranjang">
+                            <i class="fa-solid fa-xmark"></i> Tutup
                         </button>
                     </div>
                 </div>
@@ -490,12 +482,15 @@
             </div>
 
             <!-- Action Buttons -->
-            <div class="p-3.5 bg-white border-t border-slate-200 grid grid-cols-2 gap-2 no-print">
-                <button onclick="window.print()" class="py-2.5 px-3 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition">
-                    <i class="fa-solid fa-print"></i> Cetak Struk
+            <div class="p-3.5 bg-white border-t border-slate-200 grid grid-cols-3 gap-2 no-print">
+                <button id="btn-print-bt-receipt" class="py-2.5 px-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition" title="Cetak langsung ke Printer Thermal Bluetooth">
+                    <i class="fa-brands fa-bluetooth-b"></i> Print BT
                 </button>
-                <button id="btn-send-wa-receipt" class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition">
-                    <i class="fa-brands fa-whatsapp text-base"></i> Kirim WhatsApp
+                <button onclick="window.print()" class="py-2.5 px-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                    <i class="fa-solid fa-print"></i> Cetak PDF
+                </button>
+                <button id="btn-send-wa-receipt" class="py-2.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                    <i class="fa-brands fa-whatsapp text-sm"></i> WhatsApp
                 </button>
             </div>
         </div>
@@ -645,38 +640,119 @@
         </div>
     </div>
 
-    <!-- ==================== MODAL: PENGATURAN TOKO ==================== -->
+    <!-- ==================== MODAL: PENGATURAN TOKO & PERANGKAT BLUETOOTH ==================== -->
     <div id="settings-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
-            <div class="p-4 bg-emerald-700 text-white flex items-center justify-between">
-                <h3 class="font-bold text-base"><i class="fa-solid fa-store mr-1.5"></i> Pengaturan Profil Toko</h3>
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[92vh]">
+            <div class="p-4 bg-emerald-700 text-white flex items-center justify-between shrink-0">
+                <h3 class="font-bold text-base"><i class="fa-solid fa-gear mr-1.5"></i> Pengaturan Toko & Perangkat Bluetooth</h3>
                 <button onclick="closeModal('settings-modal')" class="w-8 h-8 rounded-lg hover:bg-white/20 flex items-center justify-center">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
-            <form onsubmit="saveSettings(event)" class="p-4 space-y-3 text-sm">
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Nama Toko Sembako *</label>
-                    <input type="text" id="set-store-name" required class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold">
+            <form onsubmit="saveSettings(event)" class="p-4 space-y-3.5 text-sm overflow-y-auto">
+                
+                <!-- Bagian 1: Koneksi Perangkat Bluetooth (Printer Thermal & Barcode Scanner) -->
+                <div class="p-3.5 bg-blue-50/70 rounded-xl border border-blue-200 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="text-xs font-extrabold text-blue-900 flex items-center gap-1.5">
+                            <i class="fa-brands fa-bluetooth text-blue-600 text-sm"></i> Koneksi Perangkat Bluetooth
+                        </div>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">Printer & Scanner</span>
+                    </div>
+
+                    <!-- 1A. Printer Thermal Bluetooth -->
+                    <div class="bg-white p-3 rounded-xl border border-blue-100 space-y-2 shadow-2xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center text-sm shrink-0">
+                                    <i class="fa-solid fa-print"></i>
+                                </div>
+                                <div>
+                                    <div class="text-xs font-bold text-slate-800">Printer Thermal Bluetooth</div>
+                                    <div id="bt-printer-status" class="text-[11px] font-semibold text-slate-400">Belum terhubung</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" id="btn-bt-connect-printer" onclick="connectBluetoothPrinter()" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-[11px] flex items-center gap-1 transition">
+                                    <i class="fa-brands fa-bluetooth-b"></i> Hubungkan
+                                </button>
+                                <button type="button" id="btn-bt-disconnect-printer" onclick="disconnectBluetoothPrinter()" class="hidden px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-bold rounded-lg text-[11px] transition" title="Putuskan Koneksi">
+                                    <i class="fa-solid fa-link-slash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                            <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
+                                <input type="checkbox" id="set-bt-autoprint" class="w-3.5 h-3.5 accent-blue-600 rounded">
+                                <span>Otomatis cetak Bluetooth setelah bayar</span>
+                            </label>
+                            <button type="button" onclick="testBluetoothPrint()" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-[11px] flex items-center gap-1 transition">
+                                <i class="fa-solid fa-vial"></i> Tes Print
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 1B. Barcode Scanner Bluetooth -->
+                    <div class="bg-white p-3 rounded-xl border border-blue-100 space-y-2 shadow-2xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center text-sm shrink-0">
+                                    <i class="fa-solid fa-barcode"></i>
+                                </div>
+                                <div>
+                                    <div class="text-xs font-bold text-slate-800">Barcode Scanner Bluetooth</div>
+                                    <div id="bt-scanner-status" class="text-[11px] font-semibold text-emerald-700">Siap (Mode HID Keyboard / BLE)</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" id="btn-bt-connect-scanner" onclick="connectBluetoothScannerBLE()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg text-[11px] flex items-center gap-1 transition" title="Pilih perangkat Scanner Bluetooth BLE">
+                                    <i class="fa-brands fa-bluetooth-b"></i> Cari Alat
+                                </button>
+                                <button type="button" id="btn-bt-disconnect-scanner" onclick="disconnectBluetoothScannerBLE()" class="hidden px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-bold rounded-lg text-[11px] transition" title="Putuskan Scanner BLE">
+                                    <i class="fa-solid fa-link-slash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
+                                    <input type="checkbox" id="set-bt-scanner-auto" checked class="w-3.5 h-3.5 accent-emerald-600 rounded">
+                                    <span>Tangkap scan otomatis di halaman Kasir</span>
+                                </label>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <input type="text" id="bt-scanner-test-input" onkeydown="handleBtScannerTestKey(event)" placeholder="Arahkan & tembak barcode di sini untuk tes..." class="w-full px-2.5 py-1 text-[11px] bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-mono">
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Alamat Lengkap</label>
-                    <input type="text" id="set-store-address" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Nomor Telepon / WhatsApp Toko</label>
-                    <input type="text" id="set-store-phone" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Catatan Kaki Struk (Footer)</label>
-                    <input type="text" id="set-store-footer" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+
+                <!-- Bagian 2: Profil Identitas Toko -->
+                <div class="space-y-2.5">
+                    <div class="text-xs font-extrabold text-slate-700 uppercase tracking-wider">Profil Identitas Toko</div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Nama Toko Sembako *</label>
+                        <input type="text" id="set-store-name" required class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Alamat Lengkap</label>
+                        <input type="text" id="set-store-address" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Nomor Telepon / WhatsApp Toko</label>
+                        <input type="text" id="set-store-phone" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Catatan Kaki Struk (Footer)</label>
+                        <input type="text" id="set-store-footer" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
                 </div>
 
                 <button type="button" onclick="closeModal('settings-modal'); previewSampleReceipt();" class="w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition">
                     <i class="fa-solid fa-eye"></i> Lihat Desain Hasil Print Struk (58mm / 80mm)
                 </button>
 
-                <!-- Backup & Restore Data (Termasuk Foto Produk) -->
+                <!-- Bagian 3: Backup & Restore Data (Termasuk Foto Produk) -->
                 <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                     <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                         <i class="fa-solid fa-database text-emerald-600"></i> Cadangkan & Pulihkan Data (Termasuk Foto)
@@ -969,7 +1045,11 @@
             name: "TOKO SEMBAKO IIS",
             address: "Pocokan, Grobog Wetan, Kec. Pangkah, Kabupaten Tegal, Jawa Tengah 52471",
             phone: "0812-3456-7890",
-            footer: "Terima kasih telah berbelanja di Toko Sembako Iis! Barang yang sudah dibeli tidak dapat ditukar."
+            footer: "Terima kasih telah berbelanja di Toko Sembako Iis! Barang yang sudah dibeli tidak dapat ditukar.",
+            btAutoPrint: false,
+            btScannerAuto: true,
+            lastBtPrinterName: "",
+            lastBtScannerName: ""
         };
 
         const DEFAULT_PRODUCTS = [
@@ -1340,6 +1420,16 @@
             const activeBtn = document.getElementById(`tab-${tabName}`);
             activeBtn.classList.add('active', 'bg-white', 'text-emerald-800', 'shadow-sm');
             activeBtn.classList.remove('text-emerald-100', 'hover:bg-emerald-700/60');
+
+            const floatingBtn = document.getElementById('mobile-floating-cart-btn');
+            if (floatingBtn) {
+                if (tabName === 'pos') {
+                    floatingBtn.classList.remove('hidden');
+                } else {
+                    floatingBtn.classList.add('hidden');
+                    closeMobileCartDrawer();
+                }
+            }
 
             if (tabName === 'pos') renderPosProducts();
             if (tabName === 'products') renderManageProducts();
@@ -2007,12 +2097,58 @@
             renderCart();
         }
 
+        function openMobileCartDrawer() {
+            const panel = document.getElementById('cart-panel-wrapper');
+            const backdrop = document.getElementById('mobile-cart-backdrop');
+            const closeBtn = document.getElementById('btn-close-mobile-cart');
+            if (!panel) return;
+
+            if (window.innerWidth < 1024) {
+                panel.classList.remove('sticky', 'top-[76px]', 'h-[calc(100vh-105px)]');
+                panel.classList.add('fixed', 'inset-x-2', 'top-3', 'bottom-3', 'z-50', 'h-auto', 'max-h-[94vh]', 'shadow-2xl', 'ring-2', 'ring-emerald-500');
+                if (backdrop) backdrop.classList.remove('hidden');
+                if (closeBtn) {
+                    closeBtn.classList.remove('hidden');
+                    closeBtn.classList.add('flex');
+                }
+            } else {
+                panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+
+        function closeMobileCartDrawer() {
+            const panel = document.getElementById('cart-panel-wrapper');
+            const backdrop = document.getElementById('mobile-cart-backdrop');
+            const closeBtn = document.getElementById('btn-close-mobile-cart');
+            if (!panel) return;
+
+            panel.classList.remove('fixed', 'inset-x-2', 'top-3', 'bottom-3', 'z-50', 'h-auto', 'max-h-[94vh]', 'shadow-2xl', 'ring-2', 'ring-emerald-500');
+            panel.classList.add('sticky', 'top-[76px]', 'h-[calc(100vh-105px)]');
+            if (backdrop) backdrop.classList.add('hidden');
+            if (closeBtn) {
+                closeBtn.classList.add('hidden');
+                closeBtn.classList.remove('flex');
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            if (window.innerWidth >= 1024) {
+                closeMobileCartDrawer();
+            }
+        });
+
         function renderCart() {
             const container = document.getElementById('cart-items-container');
             const badge = document.getElementById('cart-count-badge');
+            const qtyBadge = document.getElementById('cart-total-qty-badge');
+            const mobileBadge = document.getElementById('mobile-cart-badge');
 
             const totalItems = cart.length;
-            badge.textContent = totalItems;
+            const totalQtySum = cart.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+
+            if (badge) badge.textContent = `${totalItems} Item`;
+            if (qtyBadge) qtyBadge.textContent = `${formatQty(totalQtySum)} Qty`;
+            if (mobileBadge) mobileBadge.textContent = totalItems;
 
             if (cart.length === 0) {
                 container.innerHTML = `
@@ -2028,9 +2164,10 @@
                 return;
             }
 
-            container.innerHTML = cart.map(item => {
+            container.innerHTML = cart.map((item, idx) => {
                 const product = products.find(p => p.id === item.productId);
                 if (!product) return '';
+                const itemNo = idx + 1;
                 const { price, isWholesale, isCustom } = getEffectiveUnitPrice(product, item.qty, item.customPrice);
                 const subtotal = Math.round(price * item.qty);
                 const gramBadge = isWeighableUnit(product.unit) && !Number.isInteger(item.qty)
@@ -2041,7 +2178,7 @@
                     <div class="bg-slate-50 border ${isCustom ? 'border-amber-300 bg-amber-50/30' : 'border-slate-200'} rounded-xl p-2.5 flex flex-col gap-2">
                         <div class="flex justify-between items-start gap-2">
                             <div class="flex-1 min-w-0">
-                                <h4 class="font-bold text-slate-800 text-xs sm:text-sm leading-tight truncate">${product.name}</h4>
+                                <h4 class="font-bold text-slate-800 text-xs sm:text-sm leading-tight truncate"><span class="inline-block text-emerald-700 font-extrabold mr-1">${itemNo}.</span>${product.name}</h4>
                                 <div class="flex flex-wrap items-center gap-1 mt-1">
                                     <span class="text-[11px] text-slate-500">@ Rp</span>
                                     <input type="text" inputmode="numeric" value="${price.toLocaleString('id-ID')}" oninput="formatCurrencyInput(this)" onchange="updateCartCustomPrice('${product.id}', this.value)" title="Klik untuk edit harga satuan barang ini" class="w-24 text-right px-1.5 py-0.5 text-xs font-bold bg-white border ${isCustom ? 'border-amber-400 text-amber-800' : 'border-slate-300 text-slate-700'} rounded focus:ring-2 focus:ring-emerald-500 outline-none">
@@ -2283,11 +2420,15 @@
             document.getElementById('kasbon-customer-phone').value = '';
             document.getElementById('kasbon-dp').value = '';
             
+            closeMobileCartDrawer();
             renderPosProducts();
             renderCart();
             showToast('Transaksi berhasil disimpan!', 'success');
 
             openReceiptModal(newTx.id);
+            if (settings.btAutoPrint && btPrinterCharacteristic) {
+                printReceiptViaBluetooth(newTx);
+            }
         }
 
         // --- 6. RECEIPT MODAL & WHATSAPP SHARING ---
@@ -2330,10 +2471,10 @@
                 </div>
 
                 <div class="space-y-1.5 border-b border-dashed border-slate-400 pb-2.5 mb-2.5">
-                    ${tx.items.map(item => `
+                    ${tx.items.map((item, idx) => `
                         <div>
-                            <div class="font-semibold">${item.name} ${item.isCustom ? '[Harga Khusus]' : item.isWholesale ? '[Grosir]' : ''}</div>
-                            <div class="flex justify-between text-[11px] text-slate-700">
+                            <div class="font-semibold">${idx + 1}. ${item.name} ${item.isCustom ? '[Harga Khusus]' : item.isWholesale ? '[Grosir]' : ''}</div>
+                            <div class="flex justify-between text-[11px] text-slate-700 pl-3.5">
                                 <span>${formatQty(item.qty)} ${item.unit} x ${formatRp(item.unitPrice)}</span>
                                 <span class="font-bold">${formatRp(item.subtotal)}</span>
                             </div>
@@ -2342,6 +2483,7 @@
                 </div>
 
                 <div class="space-y-1 text-[11px] border-b border-dashed border-slate-400 pb-2.5 mb-2.5">
+                    <div class="flex justify-between font-bold text-slate-700"><span>Total Item</span><span>${tx.items.length} Jenis (${formatQty(tx.items.reduce((s, i) => s + (Number(i.qty) || 0), 0))} Qty)</span></div>
                     <div class="flex justify-between"><span>Subtotal</span><span>${formatRp(tx.subtotal)}</span></div>
                     ${tx.discount > 0 ? `<div class="flex justify-between"><span>Diskon</span><span>-${formatRp(tx.discount)}</span></div>` : ''}
                     <div class="flex justify-between text-xs font-extrabold pt-1 border-t border-slate-300">
@@ -2365,6 +2507,10 @@
 
             const waBtn = document.getElementById('btn-send-wa-receipt');
             waBtn.onclick = () => sendWhatsAppReceipt(tx);
+            const btPrintBtn = document.getElementById('btn-print-bt-receipt');
+            if (btPrintBtn) {
+                btPrintBtn.onclick = () => printReceiptViaBluetooth(tx);
+            }
             setReceiptPaperSize(receiptPaperSize);
             openModal('receipt-modal');
         }
@@ -2410,12 +2556,14 @@
                 `--------------------------------`
             ];
 
-            tx.items.forEach(item => {
-                lines.push(`• ${item.name}`);
-                lines.push(`  ${formatQty(item.qty)} ${item.unit} x ${formatRp(item.unitPrice)} = *${formatRp(item.subtotal)}*`);
+            tx.items.forEach((item, idx) => {
+                lines.push(`${idx + 1}. ${item.name}`);
+                lines.push(`   ${formatQty(item.qty)} ${item.unit} x ${formatRp(item.unitPrice)} = *${formatRp(item.subtotal)}*`);
             });
 
+            const totalQtyWa = tx.items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
             lines.push(`--------------------------------`);
+            lines.push(`Total Item: ${tx.items.length} Jenis (${formatQty(totalQtyWa)} Qty)`);
             if (tx.discount > 0) lines.push(`Diskon   : -${formatRp(tx.discount)}`);
             lines.push(`*TOTAL   : ${formatRp(tx.grandTotal)}*`);
             if (tx.paymentMethod === 'Tunai') {
@@ -2909,12 +3057,403 @@
             window.open(waUrl, '_blank');
         }
 
-        // --- 9. SETTINGS & DEMO RESET ---
+        // --- 9. SETTINGS, BLUETOOTH PRINTER & BARCODE SCANNER ---
+        let btPrinterDevice = null;
+        let btPrinterCharacteristic = null;
+        let btScannerDevice = null;
+        let btScannerCharacteristic = null;
+        let globalHidBuffer = '';
+        let globalHidLastTime = 0;
+
+        function updateBluetoothStatusUI() {
+            const printerStatusEl = document.getElementById('bt-printer-status');
+            const btnConnectPrinter = document.getElementById('btn-bt-connect-printer');
+            const btnDisconnectPrinter = document.getElementById('btn-bt-disconnect-printer');
+            const scannerStatusEl = document.getElementById('bt-scanner-status');
+            const btnDisconnectScanner = document.getElementById('btn-bt-disconnect-scanner');
+            const headerIndicator = document.getElementById('header-bt-indicator');
+
+            const isPrinterConnected = !!(btPrinterDevice && btPrinterDevice.gatt && btPrinterDevice.gatt.connected && btPrinterCharacteristic);
+            const isScannerBleConnected = !!(btScannerDevice && btScannerDevice.gatt && btScannerDevice.gatt.connected);
+
+            if (printerStatusEl) {
+                if (isPrinterConnected) {
+                    printerStatusEl.innerHTML = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i> Terhubung: ${btPrinterDevice.name || 'Printer Thermal'}</span>`;
+                    if (btnConnectPrinter) btnConnectPrinter.innerHTML = `<i class="fa-solid fa-rotate"></i> Ganti`;
+                    if (btnDisconnectPrinter) btnDisconnectPrinter.classList.remove('hidden');
+                } else if (settings.lastBtPrinterName) {
+                    printerStatusEl.innerHTML = `<span class="text-amber-600">Terputus (Terakhir: ${settings.lastBtPrinterName})</span>`;
+                    if (btnConnectPrinter) btnConnectPrinter.innerHTML = `<i class="fa-brands fa-bluetooth-b"></i> Hubungkan`;
+                    if (btnDisconnectPrinter) btnDisconnectPrinter.classList.add('hidden');
+                } else {
+                    printerStatusEl.textContent = 'Belum terhubung';
+                    if (btnConnectPrinter) btnConnectPrinter.innerHTML = `<i class="fa-brands fa-bluetooth-b"></i> Hubungkan`;
+                    if (btnDisconnectPrinter) btnDisconnectPrinter.classList.add('hidden');
+                }
+            }
+
+            if (scannerStatusEl) {
+                if (isScannerBleConnected) {
+                    scannerStatusEl.innerHTML = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i> Terhubung BLE: ${btScannerDevice.name || 'Scanner'}</span>`;
+                    if (btnDisconnectScanner) btnDisconnectScanner.classList.remove('hidden');
+                } else {
+                    const lastNote = settings.lastBtScannerName ? ` • Terakhir: ${settings.lastBtScannerName}` : '';
+                    scannerStatusEl.innerHTML = `<span class="text-emerald-700">Siap (Mode HID Keyboard / BLE${lastNote})</span>`;
+                    if (btnDisconnectScanner) btnDisconnectScanner.classList.add('hidden');
+                }
+            }
+
+            if (headerIndicator) {
+                if (isPrinterConnected || isScannerBleConnected) {
+                    headerIndicator.classList.remove('hidden');
+                } else {
+                    headerIndicator.classList.add('hidden');
+                }
+            }
+        }
+
+        async function connectBluetoothPrinter() {
+            if (!navigator.bluetooth) {
+                showToast('Browser ini tidak mendukung Web Bluetooth. Gunakan Google Chrome / Edge di Android atau Desktop.', 'error');
+                return;
+            }
+            try {
+                showToast('Mencari perangkat Printer Bluetooth...', 'info');
+                const device = await navigator.bluetooth.requestDevice({
+                    acceptAllDevices: true,
+                    optionalServices: [
+                        '000018f0-0000-1000-8000-00805f9b34fb',
+                        'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+                        '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+                        '0000ff00-0000-1000-8000-00805f9b34fb',
+                        '0000ffe0-0000-1000-8000-00805f9b34fb'
+                    ]
+                });
+
+                const server = await device.gatt.connect();
+                const services = await server.getPrimaryServices();
+                let foundChar = null;
+
+                for (const service of services) {
+                    const chars = await service.getCharacteristics();
+                    for (const ch of chars) {
+                        if (ch.properties.write || ch.properties.writeWithoutResponse) {
+                            foundChar = ch;
+                            break;
+                        }
+                    }
+                    if (foundChar) break;
+                }
+
+                if (!foundChar) {
+                    showToast('Perangkat terhubung, namun tidak memiliki saluran cetak (ESC/POS) yang kompatibel.', 'warning');
+                    return;
+                }
+
+                btPrinterDevice = device;
+                btPrinterCharacteristic = foundChar;
+                settings.lastBtPrinterName = device.name || 'Printer Thermal BT';
+                saveToStorage();
+
+                device.addEventListener('gattserverdisconnected', () => {
+                    btPrinterCharacteristic = null;
+                    updateBluetoothStatusUI();
+                    showToast('Koneksi Printer Bluetooth terputus.', 'warning');
+                });
+
+                updateBluetoothStatusUI();
+                showToast(`Printer Bluetooth "${settings.lastBtPrinterName}" berhasil terhubung!`, 'success');
+            } catch (err) {
+                if (err && err.name !== 'NotFoundError') {
+                    showToast('Gagal menghubungkan printer: ' + (err.message || 'Dibatalkan'), 'error');
+                }
+            }
+        }
+
+        function disconnectBluetoothPrinter() {
+            if (btPrinterDevice && btPrinterDevice.gatt && btPrinterDevice.gatt.connected) {
+                btPrinterDevice.gatt.disconnect();
+            }
+            btPrinterDevice = null;
+            btPrinterCharacteristic = null;
+            updateBluetoothStatusUI();
+            showToast('Printer Bluetooth diputuskan.', 'info');
+        }
+
+        async function writeEscPosChunks(characteristic, dataBytes) {
+            const chunkSize = 20;
+            for (let i = 0; i < dataBytes.length; i += chunkSize) {
+                const chunk = dataBytes.slice(i, i + chunkSize);
+                if (characteristic.properties.writeWithoutResponse) {
+                    await characteristic.writeValueWithoutResponse(chunk);
+                } else {
+                    await characteristic.writeValue(chunk);
+                }
+                await new Promise(res => setTimeout(res, 25));
+            }
+        }
+
+        function buildEscPosReceiptBytes(tx) {
+            const encoder = new TextEncoder();
+            const width = receiptPaperSize === '58mm' ? 32 : 48;
+            const sep = '-'.repeat(width) + '\n';
+
+            function padRow(left, right) {
+                const l = String(left || '');
+                const r = String(right || '');
+                const space = width - l.length - r.length;
+                if (space <= 1) return l + ' ' + r + '\n';
+                return l + ' '.repeat(space) + r + '\n';
+            }
+
+            const ESC = 0x1B;
+            const GS = 0x1D;
+            const chunks = [];
+            const pushCmd = (...bytes) => chunks.push(new Uint8Array(bytes));
+            const pushText = (txt) => chunks.push(encoder.encode(txt));
+
+            // Init & Center Header
+            pushCmd(ESC, 0x40);
+            pushCmd(ESC, 0x61, 0x01);
+            pushCmd(ESC, 0x45, 0x01);
+            pushText((settings.name || 'TOKO SEMBAKO').toUpperCase() + '\n');
+            pushCmd(ESC, 0x45, 0x00);
+            if (settings.address) pushText(settings.address + '\n');
+            if (settings.phone) pushText('Telp/WA: ' + settings.phone + '\n');
+            pushText(sep);
+
+            // Left Info
+            pushCmd(ESC, 0x61, 0x00);
+            pushText(padRow('No. Nota:', tx.invoiceNo));
+            pushText(padRow('Tanggal :', formatDateTime(tx.date)));
+            pushText(padRow('Pelanggan:', tx.customerName));
+            pushText(padRow('Metode  :', tx.paymentMethod));
+            pushText(sep);
+
+            // Items
+            tx.items.forEach((item, idx) => {
+                pushText(`${idx + 1}. ${item.name}\n`);
+                pushText(padRow(`   ${formatQty(item.qty)} ${item.unit} x ${formatRp(item.unitPrice)}`, formatRp(item.subtotal)));
+            });
+            pushText(sep);
+
+            // Totals
+            const totalQtyBt = tx.items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+            pushText(padRow('Total Item', `${tx.items.length} Jenis (${formatQty(totalQtyBt)} Qty)`));
+            pushText(padRow('Subtotal', formatRp(tx.subtotal)));
+            if (tx.discount > 0) {
+                pushText(padRow('Diskon', '-' + formatRp(tx.discount)));
+            }
+            pushCmd(ESC, 0x45, 0x01);
+            pushText(padRow('TOTAL', formatRp(tx.grandTotal)));
+            pushCmd(ESC, 0x45, 0x00);
+
+            if (tx.paymentMethod === 'Tunai') {
+                pushText(padRow('Tunai', formatRp(tx.cashReceived)));
+                pushText(padRow('Kembalian', formatRp(tx.cashChange)));
+            } else if (tx.paymentMethod === 'Kasbon') {
+                const paidAmt = tx.cashReceived || 0;
+                const sisaAmt = tx.kasbonPaid ? 0 : (tx.remainingDebt ?? Math.max(0, tx.grandTotal - paidAmt));
+                pushText(padRow('Bayar DP', formatRp(paidAmt)));
+                pushText(padRow('Sisa Kasbon', formatRp(sisaAmt)));
+            }
+            pushText(sep);
+
+            // Center Footer & Feed
+            pushCmd(ESC, 0x61, 0x01);
+            if (settings.footer) pushText(settings.footer + '\n');
+            pushText('\n\n\n');
+            pushCmd(GS, 0x56, 0x41, 0x10);
+
+            const totalLen = chunks.reduce((acc, arr) => acc + arr.length, 0);
+            const merged = new Uint8Array(totalLen);
+            let offset = 0;
+            for (const arr of chunks) {
+                merged.set(arr, offset);
+                offset += arr.length;
+            }
+            return merged;
+        }
+
+        async function printReceiptViaBluetooth(tx) {
+            if (!btPrinterCharacteristic || !btPrinterDevice || !btPrinterDevice.gatt.connected) {
+                showToast('Printer Bluetooth belum terhubung. Menghubungkan sekarang...', 'info');
+                await connectBluetoothPrinter();
+                if (!btPrinterCharacteristic) return;
+            }
+            try {
+                const escPosBytes = buildEscPosReceiptBytes(tx);
+                await writeEscPosChunks(btPrinterCharacteristic, escPosBytes);
+                showToast('Struk berhasil dicetak via Printer Bluetooth!', 'success');
+            } catch (err) {
+                showToast('Gagal mencetak ke Printer Bluetooth: ' + (err.message || 'Error'), 'error');
+            }
+        }
+
+        async function testBluetoothPrint() {
+            const testTx = {
+                invoiceNo: 'TES-BT-' + new Date().toTimeString().slice(0, 5).replace(':', ''),
+                date: new Date().toISOString(),
+                customerName: 'Tes Koneksi Bluetooth',
+                paymentMethod: 'Tunai',
+                items: [
+                    { name: 'Tes Cetak Printer Thermal', qty: 1, unit: 'Pcs', unitPrice: 10000, subtotal: 10000 }
+                ],
+                subtotal: 10000,
+                discount: 0,
+                grandTotal: 10000,
+                cashReceived: 10000,
+                cashChange: 0
+            };
+            await printReceiptViaBluetooth(testTx);
+        }
+
+        async function connectBluetoothScannerBLE() {
+            if (!navigator.bluetooth) {
+                showToast('Untuk scanner Bluetooth standar (HID), cukup pasangkan di Pengaturan Bluetooth HP/PC lalu langsung scan!', 'info');
+                return;
+            }
+            try {
+                showToast('Mencari Barcode Scanner Bluetooth...', 'info');
+                const device = await navigator.bluetooth.requestDevice({
+                    acceptAllDevices: true,
+                    optionalServices: [
+                        '0000ffe0-0000-1000-8000-00805f9b34fb',
+                        '0000ff00-0000-1000-8000-00805f9b34fb',
+                        '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+                        '00001812-0000-1000-8000-00805f9b34fb'
+                    ]
+                });
+
+                const server = await device.gatt.connect();
+                const services = await server.getPrimaryServices();
+                let notifyChar = null;
+
+                for (const service of services) {
+                    const chars = await service.getCharacteristics();
+                    for (const ch of chars) {
+                        if (ch.properties.notify || ch.properties.indicate) {
+                            notifyChar = ch;
+                            break;
+                        }
+                    }
+                    if (notifyChar) break;
+                }
+
+                btScannerDevice = device;
+                settings.lastBtScannerName = device.name || 'Barcode Scanner BT';
+                saveToStorage();
+
+                if (notifyChar) {
+                    btScannerCharacteristic = notifyChar;
+                    await notifyChar.startNotifications();
+                    notifyChar.addEventListener('characteristicvaluechanged', (event) => {
+                        const decoder = new TextDecoder('utf-8');
+                        const rawChunk = decoder.decode(event.target.value).trim();
+                        if (rawChunk) {
+                            processIncomingBluetoothScan(rawChunk);
+                        }
+                    });
+                }
+
+                device.addEventListener('gattserverdisconnected', () => {
+                    btScannerCharacteristic = null;
+                    updateBluetoothStatusUI();
+                    showToast('Scanner Bluetooth BLE terputus.', 'warning');
+                });
+
+                updateBluetoothStatusUI();
+                showToast(`Scanner "${settings.lastBtScannerName}" terhubung!`, 'success');
+            } catch (err) {
+                if (err && err.name !== 'NotFoundError') {
+                    showToast('Info Scanner: Jika memakai mode HID Keyboard, scanner sudah otomatis aktif tanpa perlu pairing BLE.', 'info');
+                }
+            }
+        }
+
+        function disconnectBluetoothScannerBLE() {
+            if (btScannerDevice && btScannerDevice.gatt && btScannerDevice.gatt.connected) {
+                btScannerDevice.gatt.disconnect();
+            }
+            btScannerDevice = null;
+            btScannerCharacteristic = null;
+            updateBluetoothStatusUI();
+            showToast('Scanner Bluetooth BLE diputuskan.', 'info');
+        }
+
+        function handleBtScannerTestKey(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const val = e.target.value.trim();
+                if (val) {
+                    playBeepSound();
+                    showToast(`Tes Scanner Berhasil! Kode terbaca: ${val}`, 'success');
+                    e.target.value = '';
+                }
+            }
+        }
+
+        function processIncomingBluetoothScan(code) {
+            const cleanCode = String(code || '').trim();
+            if (!cleanCode) return;
+
+            const testInput = document.getElementById('bt-scanner-test-input');
+            const settingsModal = document.getElementById('settings-modal');
+            if (settingsModal && !settingsModal.classList.contains('hidden')) {
+                if (testInput) testInput.value = cleanCode;
+                playBeepSound();
+                showToast(`Tes Scanner Berhasil! Kode terbaca: ${cleanCode}`, 'success');
+                return;
+            }
+
+            if (settings.btScannerAuto === false) return;
+
+            const exactMatch = products.find(p => p.sku.toLowerCase() === cleanCode.toLowerCase());
+            if (exactMatch) {
+                triggerBarcodeMatch(exactMatch, true);
+            } else {
+                playBeepSound();
+                openQuickAddItemModal(cleanCode.toUpperCase(), true);
+                showToast(`Barcode "${cleanCode}" belum terdaftar, silakan isi detail cepat!`, 'warning');
+            }
+        }
+
+        // Global listener untuk Bluetooth Barcode Scanner mode HID (Keyboard Wedge)
+        window.addEventListener('keydown', (e) => {
+            if (settings.btScannerAuto === false) return;
+            const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
+            const activeId = document.activeElement ? document.activeElement.id : '';
+            if ((activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') && activeId !== 'pos-search') {
+                return;
+            }
+
+            const now = Date.now();
+            if (now - globalHidLastTime > 80) {
+                globalHidBuffer = '';
+            }
+            globalHidLastTime = now;
+
+            if (e.key === 'Enter') {
+                if (globalHidBuffer.length >= 3 && activeId !== 'pos-search') {
+                    e.preventDefault();
+                    const scanned = globalHidBuffer;
+                    globalHidBuffer = '';
+                    processIncomingBluetoothScan(scanned);
+                }
+                globalHidBuffer = '';
+            } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                globalHidBuffer += e.key;
+            }
+        });
+
         function openSettingsModal() {
             document.getElementById('set-store-name').value = settings.name;
             document.getElementById('set-store-address').value = settings.address;
             document.getElementById('set-store-phone').value = settings.phone;
             document.getElementById('set-store-footer').value = settings.footer;
+            document.getElementById('set-bt-autoprint').checked = !!settings.btAutoPrint;
+            document.getElementById('set-bt-scanner-auto').checked = settings.btScannerAuto !== false;
+            updateBluetoothStatusUI();
             openModal('settings-modal');
         }
 
@@ -2924,10 +3463,12 @@
             settings.address = document.getElementById('set-store-address').value.trim();
             settings.phone = document.getElementById('set-store-phone').value.trim();
             settings.footer = document.getElementById('set-store-footer').value.trim();
+            settings.btAutoPrint = document.getElementById('set-bt-autoprint').checked;
+            settings.btScannerAuto = document.getElementById('set-bt-scanner-auto').checked;
             saveToStorage();
             updateHeaderInfo();
             closeModal('settings-modal');
-            showToast('Profil toko berhasil disimpan!', 'success');
+            showToast('Pengaturan toko & perangkat berhasil disimpan!', 'success');
         }
 
         // --- 9B. BACKUP & RESTORE JSON (TERMASUK FOTO PRODUK) ---
@@ -3047,15 +3588,5 @@
             renderCart();
         };
     </script>
-
-    <script>
-        window.addEventListener('DOMContentLoaded', () => {
-            if (typeof tailwind === 'undefined') {
-                document.body.classList.add('no-tailwind');
-                console.warn('Mode Offline: Tailwind CDN tidak terjangkau, menggunakan tampilan darurat.');
-            }
-        });
-    </script>
-
 </body>
 </html>
