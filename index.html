@@ -3,13 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>POS Kasir - Toko Sembako Iis</title> 
-    <link rel="manifest" href="./manifest.json">
-<script>
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js');
-  }
-</script>
+    <title>POS Kasir - Toko Sembako Iis</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Font Inter -->
@@ -170,6 +164,20 @@
             <!-- Right Column: Shopping Cart & Checkout (5/12 on desktop, Drawer Pop-up on Tablet/HP) -->
             <div id="cart-panel-wrapper" class="lg:col-span-5 xl:col-span-4 bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col h-[calc(100vh-105px)] sticky top-[76px] transition-all">
                 
+                <!-- Banner Mode Melanjutkan Nota / Tambah Item ke Nota Lama -->
+                <div id="editing-invoice-banner" class="hidden px-3.5 py-2.5 bg-amber-500 text-slate-950 rounded-t-2xl flex items-center justify-between gap-2 border-b border-amber-600">
+                    <div class="text-xs font-extrabold leading-tight">
+                        <div class="flex items-center gap-1.5">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                            <span>LANJUTKAN NOTA: <span id="editing-invoice-no" class="underline"></span></span>
+                        </div>
+                        <div class="text-[10px] font-bold text-slate-900/90 mt-0.5">Menambah/mengubah barang pada nota lama (tidak buat nota baru)</div>
+                    </div>
+                    <button type="button" onclick="cancelEditTransaction()" class="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold shrink-0 transition">
+                        Batal Edit
+                    </button>
+                </div>
+
                 <!-- Cart Header & Price Mode Toggle -->
                 <div class="p-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-t-2xl">
                     <div class="flex items-center gap-2">
@@ -430,7 +438,7 @@
                                 <th class="p-3.5">Metode</th>
                                 <th class="p-3.5 text-right">Total</th>
                                 <th class="p-3.5 text-right">Est. Laba</th>
-                                <th class="p-3.5 text-center">Struk</th>
+                                <th class="p-3.5 text-center">Struk &amp; Aksi</th>
                             </tr>
                         </thead>
                         <tbody id="reports-tbody" class="divide-y divide-slate-100 text-sm">
@@ -488,15 +496,20 @@
             </div>
 
             <!-- Action Buttons -->
-            <div class="p-3.5 bg-white border-t border-slate-200 grid grid-cols-3 gap-2 no-print">
-                <button id="btn-print-bt-receipt" class="py-2.5 px-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition" title="Cetak langsung ke Printer Thermal Bluetooth">
-                    <i class="fa-brands fa-bluetooth-b"></i> Print BT
-                </button>
-                <button onclick="window.print()" class="py-2.5 px-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
-                    <i class="fa-solid fa-print"></i> Cetak PDF
-                </button>
-                <button id="btn-send-wa-receipt" class="py-2.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
-                    <i class="fa-brands fa-whatsapp text-sm"></i> WhatsApp
+            <div class="p-3.5 bg-white border-t border-slate-200 space-y-2 no-print">
+                <div class="grid grid-cols-3 gap-2">
+                    <button id="btn-print-bt-receipt" class="py-2.5 px-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition" title="Cetak langsung ke Printer Thermal Bluetooth">
+                        <i class="fa-brands fa-bluetooth-b"></i> Print BT
+                    </button>
+                    <button onclick="window.print()" class="py-2.5 px-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-print"></i> Cetak Ulang
+                    </button>
+                    <button id="btn-send-wa-receipt" class="py-2.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-brands fa-whatsapp text-sm"></i> WhatsApp
+                    </button>
+                </div>
+                <button id="btn-continue-tx-receipt" type="button" class="hidden w-full py-2.5 px-3 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition">
+                    <i class="fa-solid fa-cart-plus"></i> Lanjutkan / Tambah Item ke Nota Ini
                 </button>
             </div>
         </div>
@@ -1103,6 +1116,7 @@
         let transactions = JSON.parse(localStorage.getItem('pos_sembako_transactions')) || [];
         
         let cart = [];
+        let editingTxId = null;
         let selectedCategory = "Semua";
         let priceMode = "auto";
         let paymentMethod = "Tunai";
@@ -1493,22 +1507,23 @@
                 const outOfStock = p.stock <= 0;
                 const lowStock = p.stock > 0 && p.stock < 5;
                 const inCart = cart.find(c => c.productId === p.id);
+                const currentQty = inCart ? inCart.qty : 0;
                 const photoUrl = productPhotos[p.id];
 
                 return `
-                    <div onclick="${outOfStock ? '' : `addToCart('${p.id}')`}" class="bg-white rounded-2xl p-2.5 sm:p-3 border ${inCart ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-200'} shadow-xs hover:shadow-md transition flex flex-col justify-between relative select-none ${outOfStock ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}">
+                    <div class="bg-white rounded-2xl p-2.5 sm:p-3 border ${inCart ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-200'} shadow-xs hover:shadow-md transition flex flex-col justify-between relative select-none ${outOfStock ? 'opacity-65' : ''}">
                         
                         <!-- Top Row: SKU & Stock Badge -->
                         <div class="flex items-center justify-between gap-1 mb-2">
                             <span class="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded truncate max-w-[90px]" title="${p.sku}">${p.sku}</span>
                             <div class="flex items-center gap-1 shrink-0">
                                 ${inCart ? `
-                                    <button type="button" onclick="event.stopPropagation(); removeFromCartDirect('${p.id}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 transition" title="Hapus barang ini dari keranjang">
+                                    <button type="button" onclick="removeFromCartDirect('${p.id}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 transition" title="Hapus barang ini dari keranjang">
                                         <i class="fa-solid fa-trash-can"></i>
                                     </button>
                                 ` : ''}
                                 ${!outOfStock ? `
-                                    <button type="button" onclick="event.stopPropagation(); openCartItemModal('${p.id}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 transition" title="Input timbangan gram/jumlah & edit harga satuan">
+                                    <button type="button" onclick="openCartItemModal('${p.id}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 transition" title="Input timbangan gram/jumlah & edit harga satuan">
                                         <i class="fa-solid fa-pen"></i>
                                     </button>
                                 ` : ''}
@@ -1535,18 +1550,38 @@
                             <p class="text-[10px] text-slate-400 mt-0.5 truncate">${p.category}</p>
                         </div>
 
-                        <!-- Prices -->
-                        <div class="pt-2 border-t border-slate-100">
-                            <div class="flex items-baseline justify-between">
-                                <span class="font-extrabold text-emerald-700 text-sm sm:text-base">${formatRp(p.retail)}</span>
-                                <span class="text-[10px] text-slate-400">/${p.unit}</span>
-                            </div>
-                            ${p.wholesale && p.wholesale < p.retail ? `
-                                <div class="mt-1 flex items-center justify-between text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-semibold">
-                                    <span>Grosir (≥${p.minWholesale}):</span>
-                                    <span>${formatRp(p.wholesale)}</span>
+                        <!-- Prices & Kontrol Tombol + / - Langsung di Kartu -->
+                        <div class="pt-2 border-t border-slate-100 space-y-2">
+                            <div>
+                                <div class="flex items-baseline justify-between">
+                                    <span class="font-extrabold text-emerald-700 text-sm sm:text-base">${formatRp(p.retail)}</span>
+                                    <span class="text-[10px] text-slate-400">/${p.unit}</span>
                                 </div>
-                            ` : ''}
+                                ${p.wholesale && p.wholesale < p.retail ? `
+                                    <div class="mt-1 flex items-center justify-between text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-semibold">
+                                        <span>Grosir (≥${p.minWholesale}):</span>
+                                        <span>${formatRp(p.wholesale)}</span>
+                                    </div>
+                                ` : ''}
+                            </div>
+
+                            ${outOfStock ? `
+                                <div class="w-full py-1.5 text-center text-[11px] font-bold bg-slate-100 text-slate-400 rounded-xl">
+                                    Stok Habis
+                                </div>
+                            ` : `
+                                <div class="flex items-center justify-between bg-slate-100 border ${inCart ? 'border-emerald-400 bg-emerald-50/70' : 'border-slate-200'} rounded-xl p-1 gap-1">
+                                    <button type="button" onclick="updateCartQty('${p.id}', -1)" ${!inCart ? 'disabled' : ''} class="w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-base transition ${inCart ? 'bg-white hover:bg-rose-50 text-rose-600 shadow-2xs active:scale-95' : 'bg-slate-200/60 text-slate-300 cursor-not-allowed'}" title="Kurangi jumlah">
+                                        <i class="fa-solid fa-minus text-xs"></i>
+                                    </button>
+                                    <button type="button" onclick="openCartItemModal('${p.id}')" class="flex-1 text-center font-extrabold text-xs sm:text-sm ${inCart ? 'text-emerald-800' : 'text-slate-500'} py-1 rounded-lg hover:bg-white/80 transition" title="Klik untuk ketik jumlah / gramasi">
+                                        ${inCart ? `${formatQty(currentQty)} ${p.unit}` : '0'}
+                                    </button>
+                                    <button type="button" onclick="addToCart('${p.id}')" class="w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white flex items-center justify-center font-extrabold text-base shadow-2xs transition" title="Tambah jumlah (+1)">
+                                        <i class="fa-solid fa-plus text-xs"></i>
+                                    </button>
+                                </div>
+                            `}
                         </div>
 
                         ${inCart ? `
@@ -2387,36 +2422,80 @@
                 cashChange = 0;
             }
 
-            detailedItems.forEach(item => {
-                const prod = products.find(p => p.id === item.productId);
-                if (prod) {
-                    prod.stock = Math.max(0, parseFloat((prod.stock - item.qty).toFixed(3)));
-                }
-            });
-
             const now = new Date();
-            const invoiceNo = `INV-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(transactions.length + 1).padStart(4, '0')}`;
             const remainingDebt = paymentMethod === 'Kasbon' ? Math.max(0, grandTotal - cashReceived) : 0;
+            let savedTx = null;
 
-            const newTx = {
-                id: 'tx_' + Date.now(),
-                invoiceNo,
-                date: now.toISOString(),
-                items: detailedItems,
-                subtotal,
-                discount,
-                grandTotal,
-                estimatedProfit,
-                paymentMethod,
-                cashReceived,
-                cashChange,
-                remainingDebt,
-                customerName,
-                customerPhone,
-                kasbonPaid: paymentMethod !== 'Kasbon' || remainingDebt === 0
-            };
+            if (editingTxId) {
+                const txIdx = transactions.findIndex(t => t.id === editingTxId);
+                if (txIdx !== -1) {
+                    const oldTx = transactions[txIdx];
+                    // Stok lama sudah dikembalikan saat membuka mode edit nota, jadi kurangi stok baru sekarang
+                    detailedItems.forEach(item => {
+                        const prod = products.find(p => p.id === item.productId);
+                        if (prod) {
+                            prod.stock = Math.max(0, parseFloat((prod.stock - item.qty).toFixed(3)));
+                        }
+                    });
 
-            transactions.unshift(newTx);
+                    const finalCustomerName = (customerName === 'Pelanggan Umum' && oldTx.customerName && oldTx.customerName !== 'Pelanggan Umum')
+                        ? oldTx.customerName
+                        : customerName;
+                    const finalCustomerPhone = customerPhone || oldTx.customerPhone || '';
+
+                    savedTx = {
+                        ...oldTx,
+                        date: oldTx.date,
+                        updatedAt: now.toISOString(),
+                        items: detailedItems,
+                        subtotal,
+                        discount,
+                        grandTotal,
+                        estimatedProfit,
+                        paymentMethod,
+                        cashReceived,
+                        cashChange,
+                        remainingDebt,
+                        customerName: finalCustomerName,
+                        customerPhone: finalCustomerPhone,
+                        kasbonPaid: paymentMethod !== 'Kasbon' || remainingDebt === 0
+                    };
+                    transactions[txIdx] = savedTx;
+                }
+            }
+
+            if (!savedTx) {
+                detailedItems.forEach(item => {
+                    const prod = products.find(p => p.id === item.productId);
+                    if (prod) {
+                        prod.stock = Math.max(0, parseFloat((prod.stock - item.qty).toFixed(3)));
+                    }
+                });
+
+                const invoiceNo = `INV-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(transactions.length + 1).padStart(4, '0')}`;
+                savedTx = {
+                    id: 'tx_' + Date.now(),
+                    invoiceNo,
+                    date: now.toISOString(),
+                    items: detailedItems,
+                    subtotal,
+                    discount,
+                    grandTotal,
+                    estimatedProfit,
+                    paymentMethod,
+                    cashReceived,
+                    cashChange,
+                    remainingDebt,
+                    customerName,
+                    customerPhone,
+                    kasbonPaid: paymentMethod !== 'Kasbon' || remainingDebt === 0
+                };
+                transactions.unshift(savedTx);
+            }
+
+            const wasEditing = !!editingTxId;
+            editingTxId = null;
+            updateEditingBannerUI();
             saveToStorage();
 
             cart = [];
@@ -2429,11 +2508,124 @@
             closeMobileCartDrawer();
             renderPosProducts();
             renderCart();
-            showToast('Transaksi berhasil disimpan!', 'success');
+            showToast(wasEditing ? `Nota ${savedTx.invoiceNo} berhasil diperbarui!` : 'Transaksi berhasil disimpan!', 'success');
 
-            openReceiptModal(newTx.id);
+            openReceiptModal(savedTx.id);
             if (settings.btAutoPrint && btPrinterCharacteristic) {
-                printReceiptViaBluetooth(newTx);
+                printReceiptViaBluetooth(savedTx);
+            }
+        }
+
+        // --- 5B. LANJUTKAN / EDIT NOTA LAMA (PESANAN WA / BAYAR NANTI) ---
+        function updateEditingBannerUI() {
+            const banner = document.getElementById('editing-invoice-banner');
+            const invLabel = document.getElementById('editing-invoice-no');
+            const checkoutBtn = document.getElementById('btn-checkout');
+            if (!banner || !invLabel || !checkoutBtn) return;
+
+            if (editingTxId) {
+                const tx = transactions.find(t => t.id === editingTxId);
+                invLabel.textContent = tx ? `${tx.invoiceNo} (${tx.customerName})` : '';
+                banner.classList.remove('hidden');
+                checkoutBtn.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> <span>SIMPAN PERUBAHAN NOTA</span>`;
+            } else {
+                banner.classList.add('hidden');
+                checkoutBtn.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>PROSES & SELESAIKAN TRANSAKSI</span>`;
+            }
+        }
+
+        function continueTransactionToCart(txId) {
+            const tx = transactions.find(t => t.id === txId);
+            if (!tx) return;
+
+            if (cart.length > 0 && !editingTxId) {
+                showToast('Kosongkan keranjang saat ini dulu sebelum melanjutkan nota lama!', 'warning');
+                return;
+            }
+
+            // Jika sedang mengedit nota lain sebelumnya, kembalikan dulu perubahan sementara
+            if (editingTxId && editingTxId !== txId) {
+                cancelEditTransaction(true);
+            }
+
+            // Kembalikan sementara stok item dari nota lama ke master produk agar perhitungan stok & max qty di kasir akurat
+            if (editingTxId !== txId) {
+                tx.items.forEach(item => {
+                    const prod = products.find(p => p.id === item.productId);
+                    if (prod) {
+                        prod.stock = parseFloat((prod.stock + Number(item.qty || 0)).toFixed(3));
+                    } else {
+                        // Jika produk sempat dihapus dari master, buat ulang sementara agar tidak hilang
+                        products.unshift({
+                            id: item.productId,
+                            sku: item.sku || 'BRG-OLD',
+                            name: item.name,
+                            category: 'Kebutuhan Rumah Tangga',
+                            unit: item.unit || 'Pcs',
+                            cost: item.costPrice || 0,
+                            retail: item.unitPrice || 0,
+                            wholesale: 0,
+                            minWholesale: 5,
+                            stock: Number(item.qty || 0)
+                        });
+                    }
+                });
+            }
+
+            editingTxId = tx.id;
+            cart = tx.items.map(item => {
+                const prod = products.find(p => p.id === item.productId);
+                const autoPrice = prod ? getEffectiveUnitPrice(prod, item.qty, null).price : item.unitPrice;
+                return {
+                    productId: item.productId,
+                    qty: Number(item.qty),
+                    customPrice: (item.isCustom || item.unitPrice !== autoPrice) ? item.unitPrice : null
+                };
+            });
+
+            document.getElementById('cart-discount').value = tx.discount > 0 ? tx.discount.toLocaleString('id-ID') : '';
+            setPaymentMethod(tx.paymentMethod || 'Tunai');
+
+            if (tx.paymentMethod === 'Tunai') {
+                document.getElementById('cash-received').value = tx.cashReceived > 0 ? tx.cashReceived.toLocaleString('id-ID') : '';
+            } else if (tx.paymentMethod === 'Kasbon') {
+                document.getElementById('kasbon-customer-name').value = tx.customerName !== 'Pelanggan Umum' ? tx.customerName : '';
+                document.getElementById('kasbon-customer-phone').value = tx.customerPhone || '';
+                document.getElementById('kasbon-dp').value = tx.cashReceived > 0 ? tx.cashReceived.toLocaleString('id-ID') : '0';
+            }
+
+            closeModal('receipt-modal');
+            switchTab('pos');
+            updateEditingBannerUI();
+            renderPosProducts();
+            renderCart();
+            showToast(`Melanjutkan nota ${tx.invoiceNo} (${tx.customerName}). Silakan tambah/ubah item!`, 'info');
+        }
+
+        function cancelEditTransaction(silent = false) {
+            if (!editingTxId) return;
+            const tx = transactions.find(t => t.id === editingTxId);
+            if (tx) {
+                // Kurangi kembali stok sesuai transaksi asli yang tersimpan
+                tx.items.forEach(item => {
+                    const prod = products.find(p => p.id === item.productId);
+                    if (prod) {
+                        prod.stock = Math.max(0, parseFloat((prod.stock - Number(item.qty || 0)).toFixed(3)));
+                    }
+                });
+            }
+            editingTxId = null;
+            cart = [];
+            document.getElementById('cart-discount').value = '';
+            document.getElementById('cash-received').value = '';
+            document.getElementById('kasbon-customer-name').value = '';
+            document.getElementById('kasbon-customer-phone').value = '';
+            document.getElementById('kasbon-dp').value = '';
+            updateEditingBannerUI();
+            renderPosProducts();
+            renderCart();
+            if (!silent) {
+                showToast('Edit nota dibatalkan. Data nota lama tetap utuh.', 'info');
             }
         }
 
@@ -2517,6 +2709,15 @@
             if (btPrintBtn) {
                 btPrintBtn.onclick = () => printReceiptViaBluetooth(tx);
             }
+            const continueBtn = document.getElementById('btn-continue-tx-receipt');
+            if (continueBtn) {
+                if (!isSample && tx.id) {
+                    continueBtn.classList.remove('hidden');
+                    continueBtn.onclick = () => continueTransactionToCart(tx.id);
+                } else {
+                    continueBtn.classList.add('hidden');
+                }
+            }
             setReceiptPaperSize(receiptPaperSize);
             openModal('receipt-modal');
         }
@@ -2548,6 +2749,15 @@
             const tx = transactions.find(t => t.id === txId);
             if (!tx) return;
             renderReceiptContent(tx, false);
+        }
+
+        function reprintTransaction(txId) {
+            const tx = transactions.find(t => t.id === txId);
+            if (!tx) return;
+            renderReceiptContent(tx, false);
+            if (btPrinterCharacteristic && btPrinterDevice && btPrinterDevice.gatt && btPrinterDevice.gatt.connected) {
+                printReceiptViaBluetooth(tx);
+            }
         }
 
         function sendWhatsAppReceipt(tx) {
@@ -2844,7 +3054,10 @@
 
                 return `
                     <tr class="hover:bg-slate-50 transition">
-                        <td class="p-3.5 font-mono text-xs font-bold text-slate-700">${tx.invoiceNo}</td>
+                        <td class="p-3.5 font-mono text-xs font-bold text-slate-700">
+                            <div>${tx.invoiceNo}</div>
+                            ${tx.customerName && tx.customerName !== 'Pelanggan Umum' ? `<div class="font-sans text-[11px] font-semibold text-emerald-700 mt-0.5">${tx.customerName}</div>` : ''}
+                        </td>
                         <td class="p-3.5 text-xs text-slate-600">${formatDateTime(tx.date)}</td>
                         <td class="p-3.5 text-xs text-slate-700 max-w-xs truncate" title="${itemSummary}">${itemSummary}</td>
                         <td class="p-3.5">
@@ -2855,9 +3068,14 @@
                         <td class="p-3.5 text-right font-extrabold text-slate-800">${formatRp(tx.grandTotal)}</td>
                         <td class="p-3.5 text-right font-semibold text-teal-700">${formatRp(tx.estimatedProfit)}</td>
                         <td class="p-3.5 text-center">
-                            <button onclick="openReceiptModal('${tx.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 rounded-lg text-xs font-bold transition">
-                                <i class="fa-solid fa-receipt"></i> Lihat
-                            </button>
+                            <div class="flex items-center justify-center gap-1.5 flex-wrap">
+                                <button onclick="reprintTransaction('${tx.id}')" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition flex items-center gap-1" title="Buka & Cetak Ulang Struk">
+                                    <i class="fa-solid fa-print"></i> Print
+                                </button>
+                                <button onclick="continueTransactionToCart('${tx.id}')" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg text-xs font-extrabold transition flex items-center gap-1" title="Lanjutkan nota ini untuk menambah / mengubah barang belanjaan">
+                                    <i class="fa-solid fa-cart-plus"></i> Lanjutkan
+                                </button>
+                            </div>
                         </td>
                     </tr>
                 `;
@@ -2954,19 +3172,29 @@
                             <span class="font-extrabold text-lg ${tx.kasbonPaid ? 'text-emerald-700' : 'text-rose-600'}">${formatRp(remainingAmount)}</span>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-2 pt-1">
-                            <button onclick="sendWhatsAppKasbonReminder('${tx.id}')" class="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
-                                <i class="fa-brands fa-whatsapp text-sm"></i> Kirim Nota / Tagih
-                            </button>
-                            ${!tx.kasbonPaid ? `
-                                <button onclick="openKasbonPayModal('${tx.id}')" class="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
-                                    <i class="fa-solid fa-coins"></i> Cicil / Lunasi
+                        <div class="space-y-1.5 pt-1">
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="sendWhatsAppKasbonReminder('${tx.id}')" class="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                                    <i class="fa-brands fa-whatsapp text-sm"></i> Kirim WA
                                 </button>
-                            ` : `
-                                <button onclick="openReceiptModal('${tx.id}')" class="py-2 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
-                                    <i class="fa-solid fa-receipt"></i> Lihat Struk
+                                ${!tx.kasbonPaid ? `
+                                    <button onclick="openKasbonPayModal('${tx.id}')" class="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                                        <i class="fa-solid fa-coins"></i> Cicil / Lunasi
+                                    </button>
+                                ` : `
+                                    <button onclick="reprintTransaction('${tx.id}')" class="py-2 px-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                                        <i class="fa-solid fa-print"></i> Print Struk
+                                    </button>
+                                `}
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="reprintTransaction('${tx.id}')" class="py-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                                    <i class="fa-solid fa-print"></i> Cetak Ulang
                                 </button>
-                            `}
+                                <button onclick="continueTransactionToCart('${tx.id}')" class="py-1.5 px-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                                    <i class="fa-solid fa-cart-plus"></i> Tambah Item
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
